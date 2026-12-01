@@ -2,7 +2,7 @@
     "name": "nca/kbz-payment-gateway",
     "description": "Reusable KBZ E-commerce Payment Gateway v3.2.1 client with MMQR and signed webhooks",
     "type": "library",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.0",
         "guzzlehttp/guzzle": "^7.8",

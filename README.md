@@ -35,7 +35,7 @@ composer config repositories.kbzpg path ../kbz-payment-gateway
 composer require 'nca/kbz-payment-gateway:@dev'
 ```
 
-For production distribution, use your private Composer/VCS repository and a reviewed version tag. Commit your application's `composer.lock`. The package currently has a proprietary license.
+For production distribution, use your private Composer/VCS repository and a reviewed version tag. Commit your application's `composer.lock`. The package is licensed under the [MIT license](LICENSE).
 
 ## 2. Configure Laravel
 
