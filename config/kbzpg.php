@@ -1,0 +1,19 @@
+<?php
+
+return [
+    'KBZPG_ENABLED' => env('KBZPG_ENABLED', true),
+    'KBZPG_BASE_URL' => env('KBZPG_BASE_URL', 'https://paymentaggregatoruat.kbzbank.com'),
+    'KBZPG_CLIENT_ID' => env('KBZPG_CLIENT_ID', ''),
+    'KBZPG_API_KEY' => env('KBZPG_API_KEY', ''),
+    'KBZPG_WEBHOOK_SECRET' => env('KBZPG_WEBHOOK_SECRET', ''),
+    'KBZPG_TOKEN_URL' => env('KBZPG_TOKEN_URL', ''),
+    'KBZPG_INITIATE_PAYMENT_URL' => env('KBZPG_INITIATE_PAYMENT_URL', ''),
+    'KBZPG_QUERY_PAYMENT_URL' => env('KBZPG_QUERY_PAYMENT_URL', ''),
+    'KBZPG_TIMEOUT' => env('KBZPG_TIMEOUT', 20),
+    'KBZPG_CONNECT_TIMEOUT' => env('KBZPG_CONNECT_TIMEOUT', 10),
+    'KBZPG_KBZPAY_ENABLED' => env('KBZPG_KBZPAY_ENABLED', false),
+    'KBZPG_MMQR_ENABLED' => env('KBZPG_MMQR_ENABLED', true),
+    'KBZPG_DIRECTPAY_ENABLED' => env('KBZPG_DIRECTPAY_ENABLED', false),
+    'KBZPG_MPU_ENABLED' => env('KBZPG_MPU_ENABLED', false),
+    'KBZPG_CYBERSOURCE_ENABLED' => env('KBZPG_CYBERSOURCE_ENABLED', false),
+];

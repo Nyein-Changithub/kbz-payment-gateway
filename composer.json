@@ -1,0 +1,36 @@
+{
+    "name": "nca/kbz-payment-gateway",
+    "description": "Reusable KBZ E-commerce Payment Gateway v3.2.1 client with MMQR and signed webhooks",
+    "type": "library",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.0",
+        "guzzlehttp/guzzle": "^7.8",
+        "ext-json": "*",
+        "ext-hash": "*",
+        "ext-filter": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Nca\\KbzPaymentGateway\\": "src/"
+        }
+    },
+    "suggest": {
+        "illuminate/support": "Optional Laravel integration: ^8.83 || ^9.0 || ^10.0 || ^11.0 || ^12.0 || ^13.0",
+        "ext-curl": "Recommended for predictable connection timeouts and HTTPS transport"
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Nca\\KbzPaymentGateway\\Laravel\\KbzPaymentGatewayServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "php tests/run.php",
+        "lint": "@php tests/lint.php"
+    },
+    "conflict": {
+        "illuminate/support": "<8.83 || >=14.0"
+    }
+}

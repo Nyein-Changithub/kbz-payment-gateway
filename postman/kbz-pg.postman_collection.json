@@ -1,0 +1,297 @@
+{
+  "info": {
+    "name": "KBZ Payment Gateway - UAT",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Reusable bank API checks: token, create hosted checkout, query status. Import uat.postman_environment.json and follow the package README. Does not create orders in your application."
+  },
+  "item": [
+    {
+      "name": "1 - Request UAT token",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"ClientId\": \"{{client_id}}\",\n  \"ApiKey\": \"{{api_key}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{pg_base_url}}/api/auth/request-token",
+        "auth": {
+          "type": "noauth"
+        },
+        "description": "Send first and before each later query. Saves access_token and its actual expiresIn deadline from either response shape. Refreshing this token preserves the saved checkout transaction."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "pm.environment.unset('access_token');",
+              "pm.environment.unset('access_token_expires_at');",
+              "const base = String(pm.environment.get('pg_base_url') || '').trim();",
+              "if (base !== 'https://paymentaggregatoruat.kbzbank.com') {",
+              "    console.error('Select the imported UAT environment. pg_base_url must be the exact UAT origin without a trailing slash.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "for (const key of ['client_id', 'api_key']) {",
+              "    if (!String(pm.environment.get(key) || '').trim()) {",
+              "        console.error('Fill ' + key + ' in the selected Postman environment.');",
+              "        pm.execution.skipRequest(); return;",
+              "    }",
+              "}",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "pm.environment.unset('access_token');",
+              "pm.environment.unset('access_token_expires_at');",
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "let body;",
+              "try { body = pm.response.json(); } catch (_) {",
+              "    pm.test('Valid JSON response', () => pm.expect.fail('Response is not JSON')); return;",
+              "}",
+              "const data = body && (body.data === undefined ? body : body.data);",
+              "const token = data && data.accessToken;",
+              "const ok = pm.response.code === 200 && body && body.isSuccess !== false && body.isError !== true &&",
+              "    (body.code === undefined || body.code === '00') && typeof token === 'string' && token.trim() !== '';",
+              "pm.test('Successful response with access token (flat or nested)', () => pm.expect(Boolean(ok)).to.eql(true));",
+              "if (!ok) return;",
+              "pm.environment.set('access_token', token);",
+              "const seconds = Number(data.expiresIn);",
+              "if (Number.isFinite(seconds) && seconds > 0) {",
+              "    pm.environment.set('access_token_expires_at', String(Date.now() + seconds * 1000));",
+              "}",
+              "})();"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 - Initiate hosted MMQR checkout",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"merchantOrderId\": \"{{merchant_order_id}}\",\n  \"merchantId\": \"{{client_id}}\",\n  \"amount\": {{amount}},\n  \"serviceCharges\": {{service_charges}},\n  \"currency\": \"MMK\",\n  \"description\": {{payment_description_json}},\n  \"CheckoutPaymentOption\": \"{{checkout_option}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{pg_base_url}}/api/pg/InitiatePaymentTransaction",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "Creates a NEW UAT order on each send. Uses amount, service_charges, checkout_option and payment_description from the selected environment. Saves pg_txn_id and validated checkout_url only on complete success. This does not create a application order. If initiation times out, reconcile merchant_order_id instead of blindly resending."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "const base = String(pm.environment.get('pg_base_url') || '').trim();",
+              "if (base !== 'https://paymentaggregatoruat.kbzbank.com') {",
+              "    console.error('Select the imported UAT environment. pg_base_url must be the exact UAT origin without a trailing slash.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "const token = String(pm.environment.get('access_token') || '').trim();",
+              "const expiresAt = Number(pm.environment.get('access_token_expires_at'));",
+              "if (!token || (expiresAt > 0 && Date.now() >= expiresAt - 2000)) {",
+              "    console.error('Token missing or expired. Send request 1, then immediately resend this request. Do not rerun initiation to refresh a query token.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "if (!String(pm.environment.get('client_id') || '').trim()) {",
+              "    console.error('Fill client_id in the selected environment.'); pm.execution.skipRequest(); return;",
+              "}",
+              "for (const key of ['amount', 'service_charges']) {",
+              "    const value = String(pm.environment.get(key) ?? '');",
+              "    if (!/^(0|[1-9][0-9]{0,9})(\\.[0-9]{1,2})?$/.test(value) || (key === 'amount' && Number(value) <= 0)) {",
+              "        console.error(key + ' must be a decimal with at most 2 places; amount must be positive.');",
+              "        pm.execution.skipRequest(); return;",
+              "    }",
+              "}",
+              "if (!/^(0|[1-5](,[1-5])*)$/.test(String(pm.environment.get('checkout_option') || ''))) {",
+              "    console.error('checkout_option must be 0 or comma-separated channels 1-5 (MMQR = 2).');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "const description = String(pm.environment.get('payment_description') || '');",
+              "if (Array.from(description).length > 250) {",
+              "    console.error('payment_description must be <=250 characters.'); pm.execution.skipRequest(); return;",
+              "}",
+              "pm.variables.set('payment_description_json', JSON.stringify(description));",
+              "pm.environment.set('merchant_order_id', 'PM' + pm.variables.replaceIn('{{$guid}}'));",
+              "for (const key of ['pg_txn_id', 'checkout_url', 'checkout_created_at', 'last_query_at', 'query_status', 'query_code', 'payment_confirmed', 'query_terminal']) {",
+              "    pm.environment.unset(key);",
+              "}",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "let body;",
+              "try { body = pm.response.json(); } catch (_) {",
+              "    pm.test('Valid JSON response', () => pm.expect.fail('Response is not JSON')); return;",
+              "}",
+              "const data = body && (body.data === undefined ? body : body.data);",
+              "const base = pm.environment.get('pg_base_url');",
+              "const checkout = data && data.checkoutUrl;",
+              "const safeUrl = typeof checkout === 'string' && checkout.startsWith(base + '/') &&",
+              "    !/[\\s<>\"\\\\]/.test(checkout);",
+              "const ok = pm.response.code === 200 && body && body.isSuccess !== false && body.isError !== true &&",
+              "    (body.code === undefined || body.code === '00') && data && data.status === 'Success' &&",
+              "    typeof data.pgTxnId === 'string' && data.pgTxnId.trim() !== '' && safeUrl;",
+              "pm.test('Valid checkout session (flat or nested)', () => pm.expect(Boolean(ok)).to.eql(true));",
+              "if (!ok) return;",
+              "pm.environment.set('pg_txn_id', data.pgTxnId);",
+              "pm.environment.set('checkout_url', checkout);",
+              "pm.environment.set('checkout_created_at', String(Date.now()));",
+              "pm.environment.set('payment_confirmed', 'false');",
+              "pm.environment.set('query_terminal', 'false');",
+              "})();"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 - Query UAT status (wait at least 30 seconds)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"PgTxnId\": \"{{pg_txn_id}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{pg_base_url}}/api/payment/query",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{access_token}}",
+              "type": "string"
+            }
+          ]
+        },
+        "description": "Query the SAVED pg_txn_id; never rerun initiation to query. Wait at least 30s after checkout creation and between attempts. Request 1 refreshes the token without changing this transaction. Stop at a terminal response or after 3 minutes of polling. code=00 AND status=Success are both required for payment success."
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "const base = String(pm.environment.get('pg_base_url') || '').trim();",
+              "if (base !== 'https://paymentaggregatoruat.kbzbank.com') {",
+              "    console.error('Select the imported UAT environment. pg_base_url must be the exact UAT origin without a trailing slash.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "const token = String(pm.environment.get('access_token') || '').trim();",
+              "const expiresAt = Number(pm.environment.get('access_token_expires_at'));",
+              "if (!token || (expiresAt > 0 && Date.now() >= expiresAt - 2000)) {",
+              "    console.error('Token missing or expired. Send request 1, then immediately resend this request. Do not rerun initiation to refresh a query token.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "if (!String(pm.environment.get('pg_txn_id') || '').trim()) {",
+              "    console.error('No saved pg_txn_id. Complete request 2 once, or enter an existing UAT transaction ID.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "if (pm.environment.get('query_terminal') === 'true') {",
+              "    console.error('This transaction already has a terminal query response; stop polling.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "const last = Math.max(Number(pm.environment.get('checkout_created_at')) || 0, Number(pm.environment.get('last_query_at')) || 0);",
+              "if (last > 0 && Date.now() - last < 30000) {",
+              "    console.error('Wait at least 30 seconds after checkout creation / the previous query, then get a fresh token and query.');",
+              "    pm.execution.skipRequest(); return;",
+              "}",
+              "pm.environment.set('last_query_at', String(Date.now()));",
+              "for (const key of ['query_status', 'query_code', 'payment_confirmed', 'query_terminal']) pm.environment.unset(key);",
+              "})();"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "(function () {",
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "let body;",
+              "try { body = pm.response.json(); } catch (_) {",
+              "    pm.test('Valid JSON response', () => pm.expect.fail('Response is not JSON')); return;",
+              "}",
+              "const data = body && (body.data === undefined ? body : body.data);",
+              "const known = ['Pending', 'Success', 'Fail', 'Expired', 'Closed', 'Cancelled'];",
+              "const ok = pm.response.code === 200 && body && body.isSuccess !== false && body.isError !== true &&",
+              "    data && typeof data.code === 'string' && ['00', '05', '99'].includes(data.code) && known.includes(data.status);",
+              "pm.test('Recognized query result (flat or nested)', () => pm.expect(Boolean(ok)).to.eql(true));",
+              "if (!ok) return;",
+              "const paid = data.code === '00' && data.status === 'Success';",
+              "const terminal = data.code !== '99' && (paid || ['Fail', 'Expired', 'Closed', 'Cancelled'].includes(data.status));",
+              "pm.environment.set('query_code', data.code);",
+              "pm.environment.set('query_status', data.status);",
+              "pm.environment.set('payment_confirmed', String(paid));",
+              "pm.environment.set('query_terminal', String(terminal));",
+              "if (paid) console.info('KBZ query confirms success. Direct Postman tests do not settle an application booking.');",
+              "else console.info(terminal ? 'Terminal outcome: stop polling.' : 'Payment unconfirmed. Poll >=30s apart; stop after 3 minutes.');",
+              "})();"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
