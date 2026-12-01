@@ -7,9 +7,11 @@ use GuzzleHttp\ClientInterface;
 final class Gateway
 {
     private ClientInterface $http;
-    public function __construct(private Configuration $config, ?ClientInterface $http = null)
+    private ResponseDecoderInterface $decoder;
+    public function __construct(private Configuration $config, ?ClientInterface $http = null, ?ResponseDecoderInterface $decoder = null)
     {
         $this->http = $http ?? new Client();
+        $this->decoder = $decoder ?? new ResponseDecoder();
     }
 
     public function requestToken(): string
@@ -25,7 +27,7 @@ final class Gateway
         return $token;
     }
 
-    public function initiate(string $orderId, string $amount, string $description = '', string $serviceCharges = '0.00', ?string $email = null): array
+    public function initiate(string $orderId, string $amount, string $description = '', string $serviceCharges = '0.00', ?string $email = null, ?string $checkoutOption = null): array
     {
         if (!$this->config->enabled()) throw new GatewayException('Gateway is disabled.');
         if (trim($orderId) === '' || strlen($orderId) > 50) throw new \InvalidArgumentException('Order ID must contain 1–50 bytes.');
@@ -33,7 +35,7 @@ final class Gateway
         $payload = [
             'merchantOrderId'=>$orderId, 'merchantId'=>$this->config->value('KBZPG_CLIENT_ID'),
             'amount'=>self::decimal($amount, true), 'serviceCharges'=>self::decimal($serviceCharges, false),
-            'currency'=>'MMK', 'description'=>$description, 'CheckoutPaymentOption'=>$this->config->checkoutOption(),
+            'currency'=>'MMK', 'description'=>$description, 'CheckoutPaymentOption'=>$checkoutOption === null ? $this->config->checkoutOption() : Configuration::normalizeCheckoutOption($checkoutOption),
         ];
         if ($email !== null) {
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) throw new \InvalidArgumentException('Invalid email.');
@@ -89,28 +91,6 @@ final class Gateway
         if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
             throw new GatewayException('KBZ '.$kind.' returned HTTP '.$response->getStatusCode().'; payment state is unconfirmed.', $kind, $response->getStatusCode(), $kind === 'initiate');
         }
-        $raw = (string) $response->getBody();
-        try { $object = json_decode($raw, false, 512, JSON_THROW_ON_ERROR); }
-        catch (\JsonException $e) {
-            throw new GatewayException('KBZ returned invalid JSON.', $kind, $response->getStatusCode(), $kind === 'initiate');
-        }
-        if (!$object instanceof \stdClass) {
-            throw new GatewayException('KBZ returned an invalid response object.', $kind, $response->getStatusCode(), $kind === 'initiate');
-        }
-
-        $body = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-        if (($body['isSuccess'] ?? true) !== true || ($body['isError'] ?? false) !== false) {
-            throw new GatewayException('KBZ rejected the request.', $kind, $response->getStatusCode(), $kind === 'initiate');
-        }
-        if ($kind !== 'query' && array_key_exists('code', $body) && $body['code'] !== '00') {
-            throw new GatewayException('KBZ rejected the request.', $kind, $response->getStatusCode(), $kind === 'initiate');
-        }
-        if (array_key_exists('data', $body)) {
-            if (!$object->data instanceof \stdClass) {
-                throw new GatewayException('KBZ returned an invalid data object.', $kind, $response->getStatusCode(), $kind === 'initiate');
-            }
-            return $body['data'];
-        }
-        return $body;
+        return $this->decoder->decode((string) $response->getBody(), $kind, $response->getStatusCode());
     }
 }

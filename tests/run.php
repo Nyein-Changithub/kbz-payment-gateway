@@ -147,14 +147,63 @@ $client = gateway([reply(['accessToken'=>'t']), reply(['code'=>'99','status'=>'P
 check(!Gateway::successful($client->query('xx-existing')), 'provider errors do not authorize payment');
 $client = gateway([reply(['accessToken'=>'t']), reply(['data'=>['code'=>'00','status'=>'Pending','extra'=>['nested'=>'value']]])], $history);
 check($client->query('xx-existing')['extra'] === ['nested'=>'value'], 'nested response properties remain arrays');
+
+foreach (['0','1','2','3','4','5','1,2,4'] as $option) {
+    $client = gateway([reply(['accessToken'=>'t']), reply($checkout)], $history);
+    $client->initiate('CHANNEL-ORDER','100.00','','0.00',null,$option);
+    $sent = json_decode((string)$history[1]['request']->getBody(), true);
+    check($sent['CheckoutPaymentOption'] === $option, 'per-request channel '.$option);
+}
+check(Configuration::normalizeCheckoutOption('4, 1,4,2') === '1,2,4', 'canonical channel list');
+check(options(['KBZPG_CHECKOUT_OPTION'=>'0'])->checkoutOption() === '0', 'full gateway configured option');
+foreach (['','0,1','6','1,,2','KBZPay'] as $option) {
+    $client = gateway([], $history);
+    rejects(fn()=>$client->initiate('INVALID-CHANNEL','100','','0.00',null,$option), 'invalid per-request channel');
+    check(count($history) === 0, 'channel validation before token request');
+}
+$client = gateway([reply(['accessToken'=>'t']), reply($checkout)], $history, options(['KBZPG_CHECKOUT_OPTION'=>'4']));
+$client->initiate('OVERRIDE','100','','0.00',null,'1');
+check(json_decode((string)$history[1]['request']->getBody(),true)['CheckoutPaymentOption'] === '1', 'per-call option precedes configuration');
+foreach (['05','99',0] as $code) {
+    $client = gateway([reply(['accessToken'=>'t']),reply(['code'=>$code,'data'=>['code'=>'00','status'=>'Success']])],$history);
+    rejects(fn()=>$client->query('xx-existing'), 'outer error cannot become inner success');
+}
+foreach ([['data'=>['code'=>'00','status'=>'Success']], ['code'=>'00','data'=>['code'=>'99','status'=>'Success']]] as $body) {
+    $client = gateway([reply(['accessToken'=>'t']),reply($body)],$history);
+    check(Gateway::successful($client->query('xx-existing')) === (($body['data']['code']) === '00'), 'nested query success gate');
+}
+$decoder = new class implements \Nca\KbzPaymentGateway\ResponseDecoderInterface {
+    public function decode(string $body, string $operation, int $httpStatus): array {
+        $parsed = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        if (isset($parsed['result']) && is_array($parsed['result'])) {
+            $body = json_encode($parsed['result'], JSON_THROW_ON_ERROR);
+        }
+        return (new \Nca\KbzPaymentGateway\ResponseDecoder())->decode($body,$operation,$httpStatus);
+    }
+};
+$adapterHistory=[];
+$handler=HandlerStack::create(new MockHandler([
+    reply(['result'=>['accessToken'=>'adapted']]), reply(['result'=>$checkout]),
+    reply(['result'=>['accessToken'=>'adapted']]), reply(['result'=>array_replace($checkout,['checkoutUrl'=>'https://evil.example'])]),
+]));
+$handler->push(Middleware::history($adapterHistory));
+$client=new Gateway(options(),new Client(['handler'=>$handler]),$decoder);
+check($client->initiate('ADAPTED','100') === $checkout, 'replaceable decoder handles changed bank envelope');
+rejects(fn()=>$client->initiate('ADAPTED-INVALID','100'), 'custom decoder cannot bypass checkout URL validation');
+$client=gateway([reply(['accessToken'=>'production']),reply(array_replace($checkout,['checkoutUrl'=>Configuration::PRODUCTION.'/checkout?token=x']))],$history,options(['KBZPG_BASE_URL'=>Configuration::PRODUCTION]));
+$client->initiate('PRODUCTION-MOCK','100');
+check((string)$history[0]['request']->getUri() === Configuration::PRODUCTION.'/api/auth/request-token', 'production token URL');
+check((string)$history[1]['request']->getUri() === Configuration::PRODUCTION.'/api/pg/InitiatePaymentTransaction', 'production initiation URL');
 if (class_exists(\Illuminate\Foundation\Application::class)) {
     $app = new \Illuminate\Foundation\Application(sys_get_temp_dir());
     $app->instance('config', new \Illuminate\Config\Repository());
     $provider = new \Nca\KbzPaymentGateway\Laravel\KbzPaymentGatewayServiceProvider($app);
     $injectedHttp = new Client(['handler'=>HandlerStack::create(new MockHandler([reply(['accessToken'=>'injected'])]))]);
     $app->instance('kbzpg.http_client', $injectedHttp);
+    $app->instance(\Nca\KbzPaymentGateway\ResponseDecoderInterface::class, $decoder);
     $provider->register();
     $provider->boot();
+    check($app->make(\Nca\KbzPaymentGateway\ResponseDecoderInterface::class) === $decoder, 'Laravel preserves custom decoder binding');
     check($app->make(Configuration::class)->checkoutOption() === '2', 'Laravel config defaults');
     check($app->make(Gateway::class) instanceof Gateway, 'Laravel gateway resolution');
     check($app->make(WebhookVerifier::class) instanceof WebhookVerifier, 'Laravel verifier resolution');

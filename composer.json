@@ -27,7 +27,7 @@
         }
     },
     "scripts": {
-        "test": "php tests/run.php",
+        "test": "@php tests/run.php",
         "lint": "@php tests/lint.php"
     },
     "conflict": {

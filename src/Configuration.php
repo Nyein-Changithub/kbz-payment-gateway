@@ -5,6 +5,7 @@ final class Configuration
 {
     public const UAT = 'https://paymentaggregatoruat.kbzbank.com';
     public const PRODUCTION = 'https://paymentaggregatorprod.kbzbank.com';
+    public const CHANNELS = ['1'=>'KBZPAY', '2'=>'MMQR', '3'=>'DIRECTPAY', '4'=>'MPU', '5'=>'CYBERSOURCE'];
     private array $values;
     private const PATHS = [
         'token' => '/api/auth/request-token',
@@ -59,13 +60,26 @@ final class Configuration
 
     public function checkoutOption(): string
     {
-        $channels = ['1'=>'KBZPAY', '2'=>'MMQR', '3'=>'DIRECTPAY', '4'=>'MPU', '5'=>'CYBERSOURCE'];
+        $explicit = trim($this->value('KBZPG_CHECKOUT_OPTION'));
+        if ($explicit !== '') return self::normalizeCheckoutOption($explicit);
+        $channels = self::CHANNELS;
         $selected = [];
         foreach ($channels as $id => $name) {
             if ($this->flag('KBZPG_'.$name.'_ENABLED', $name === 'MMQR')) $selected[] = $id;
         }
         if (!$selected) throw new \InvalidArgumentException('Enable at least one payment channel.');
         return implode(',', $selected);
+    }
+
+    public static function normalizeCheckoutOption(string $option): string
+    {
+        $items = array_values(array_unique(array_map('trim', explode(',', $option))));
+        if ($items === ['0']) return '0';
+        if (!$items || array_diff($items, array_map('strval', array_keys(self::CHANNELS)))) {
+            throw new \InvalidArgumentException('Checkout option must be 0 alone or channels 1-5.');
+        }
+        sort($items, SORT_NUMERIC);
+        return implode(',', $items);
     }
 
     public function httpOptions(): array
