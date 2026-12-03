@@ -1,12 +1,14 @@
 <?php
+
 namespace Nca\KbzPaymentGateway;
 
 final class ResponseDecoder implements ResponseDecoderInterface
 {
     public function decode(string $raw, string $operation, int $httpStatus): array
     {
-        try { $object = json_decode($raw, false, 512, JSON_THROW_ON_ERROR); }
-        catch (\JsonException $e) {
+        try {
+            $object = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
             throw new GatewayException('KBZ returned invalid JSON.', $operation, $httpStatus, $operation === 'initiate');
         }
         if (!$object instanceof \stdClass) {

@@ -15,8 +15,17 @@ class GatewayException extends \RuntimeException
         $this->uncertain = $uncertain;
     }
 
-    public function operation(): ?string { return $this->operation; }
-    public function httpStatus(): ?int { return $this->httpStatus; }
+    public function operation(): ?string
+    {
+        return $this->operation;
+    }
+    public function httpStatus(): ?int
+    {
+        return $this->httpStatus;
+    }
 
-    public function paymentStateUncertain(): bool { return $this->uncertain; }
+    public function paymentStateUncertain(): bool
+    {
+        return $this->uncertain;
+    }
 }
